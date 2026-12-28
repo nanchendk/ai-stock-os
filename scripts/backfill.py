@@ -39,7 +39,7 @@ def run():
     for row in payload['data']:
      if len(row)<7:continue
      d=roc(row[0]);close=number(row[6]);volume=number(row[1])
-     if d and close and close>0:existing[d]={'symbol':symbol,'name':name,'market':'TWSE','asset_type':'ETF' if symbol.startswith('00') else 'STOCK','date':d,'close':close,'volume':volume,'change':None}
+     if d and close and close>0:existing[d]={'symbol':symbol,'name':name,'market':'TWSE','asset_type':'UNCLASSIFIED','date':d,'close':close,'volume':volume,'change':None}
     report['success']+=1
    except Exception as e:report['failed'].append({'symbol':symbol,'month':month,'error':str(e)[:180]})
    time.sleep(0.35)

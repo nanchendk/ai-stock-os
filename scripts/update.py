@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Daily official TWSE/TPEx snapshots, including ETF symbol formats; do not fabricate missing rankings."""
+"""Daily official quotes and venue-specific security classification; never mix warrants with stock rankings."""
 import json, re, urllib.request
 from pathlib import Path
 from datetime import datetime, timezone
@@ -21,7 +21,95 @@ def date(x):
  if len(s)==7:return f'{int(s[:3])+1911:04d}-{s[3:5]}-{s[5:]}'
  if len(s)==8:return f'{s[:4]}-{s[4:6]}-{s[6:]}'
  return None
-def parse(market,raw):
+from html.parser import HTMLParser
+from concurrent.futures import ThreadPoolExecutor
+CLASS_SOURCES={
+ 'TWSE_STOCK':'https://openapi.twse.com.tw/v1/opendata/t187ap03_L',
+ 'TWSE_ETF':'https://www.twse.com.tw/rwd/zh/ETF/list?response=json',
+ 'TPEx_ISIN':'https://isin.twse.com.tw/isin/C_public.jsp?strMode=4'
+}
+class Rows(HTMLParser):
+ """Read official ISIN rows and category headings."""
+ def __init__(self):
+  super().__init__();self.rows=[];self.row=None;self.cell=None
+ def handle_starttag(self,tag,attrs):
+  if tag=='tr':self.row=[]
+  elif tag=='td' and self.row is not None:self.cell=[]
+ def handle_data(self,data):
+  if self.cell is not None:self.cell.append(data)
+ def handle_endtag(self,tag):
+  if tag=='td' and self.cell is not None:
+   self.row.append(''.join(self.cell).strip());self.cell=None
+  elif tag=='tr' and self.row is not None:
+   self.rows.append(self.row);self.row=None
+def twse_master(stocks,etfs):
+ out={}
+ if not isinstance(stocks,list) or not isinstance(etfs,dict) or etfs.get('stat')!='OK':
+  raise ValueError('Unexpected TWSE classification response')
+ for r in stocks:
+  code=str(r['公司代號']).strip()
+  name=str(r['公司簡稱']).strip()
+  kind='TDR' if name.upper().endswith('-DR') else 'STOCK'
+  out[code]=(kind,date(r.get('上市日期')))
+ fields=etfs['fields'];ix=fields.index('證券代號');dx=fields.index('上市日期')
+ for r in etfs['data']:
+  code=str(r[ix]).strip()
+  if code in out:raise ValueError('Conflicting TWSE classifications: '+code)
+  out[code]=('ETF',date(r[dx]))
+ if sum(v[0]=='STOCK' for v in out.values())<500 or sum(v[0]=='ETF' for v in out.values())<50:
+  raise ValueError('Incomplete TWSE classification list')
+ return out
+def tpex_master(raw):
+ if isinstance(raw,bytes):
+  try:raw=raw.decode('utf-8')
+  except UnicodeDecodeError:raw=raw.decode('cp950',errors='replace')
+ p=Rows();p.feed(raw);section='';out={}
+ for r in p.rows:
+  if len(r)==1:section=r[0].strip();continue
+  if len(r)<6 or r[3]!='上櫃':continue
+  parts=r[0].split(None,1)
+  if not parts or not re.fullmatch(r'[0-9]{4,6}[A-Za-z]?',parts[0]):continue
+  code=parts[0];cfi=r[5].strip()
+  kind=('STOCK' if section=='股票' and cfi.startswith('ES') else
+        'ETF' if section=='ETF' else 'WARRANT' if '權證' in section else
+        'PREFERRED' if section=='特別股' else 'ETN' if section=='ETN' else 'OTHER')
+  val=(kind,date(r[2]))
+  if code in out and out[code]!=val:raise ValueError('Conflicting TPEx classifications: '+code)
+  out[code]=val
+ if sum(v[0]=='STOCK' for v in out.values())<500 or sum(v[0]=='ETF' for v in out.values())<20:
+  raise ValueError('Incomplete TPEx ISIN list')
+ return out
+def fetch_text(url):
+ req=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0 (compatible; AIStockOS/0.4)'})
+ with urllib.request.urlopen(req,timeout=40) as response:return response.read()
+def load_master():
+ masters={};errors={}
+ def one(market):
+  try:
+   if market=='TWSE':return market,twse_master(fetch(CLASS_SOURCES['TWSE_STOCK']),fetch(CLASS_SOURCES['TWSE_ETF'])),None
+   return market,tpex_master(fetch_text(CLASS_SOURCES['TPEx_ISIN'])),None
+  except Exception as e:return market,{},str(e)
+ with ThreadPoolExecutor(max_workers=2) as pool:
+  for market,master,err in pool.map(one,SOURCES):
+   if err:errors[market]=err
+   else:masters[market]=master
+ if not masters:raise RuntimeError('No verified security classification: '+str(errors))
+ return masters,errors
+def classify(market,code,day,masters):
+ kind,listed=masters.get(market,{}).get(code,('UNCLASSIFIED',None))
+ if listed and day and day<listed:return 'UNCLASSIFIED'
+ return kind
+def heat_for(rows):
+ measured=[r for r in rows if r.get('change') is not None]
+ adv=sum(r['change']>0 for r in measured)
+ dec=sum(r['change']<0 for r in measured)
+ flat=sum(r['change']==0 for r in measured)
+ active=sorted((r for r in rows if r.get('volume') is not None and r['volume']>0),key=lambda r:r['volume'],reverse=True)
+ return {'advancers':adv,'decliners':dec,'unchanged':flat,'measured':len(measured),
+ 'universe_count':len(rows),'advance_ratio':round(100*adv/(adv+dec),1) if adv+dec else None,
+ 'top_volume':active[:15],'change_coverage':round(100*len(measured)/len(rows),1) if rows else None}
+
+def parse(market,raw,masters):
  result=[]
  for r in raw:
   if market=='TWSE':
@@ -34,16 +122,32 @@ def parse(market,raw):
    close=num(r.get('Close'));volume=num(r.get('TradingShares'))
    day=date(r.get('Date'));change=num(r.get('Change',r.get('PriceChange')))
   if re.fullmatch(r'[0-9]{4,6}[A-Za-z]?',code,re.I) and day and close and close>0:
-   result.append({'symbol':code,'name':name or code,'asset_type':'ETF' if (code.startswith(('00','01')) and len(code)>=4) else 'STOCK','market':market,'date':day,'close':close,'volume':volume,'change':change})
+   result.append({'symbol':code,'name':name or code,'asset_type':classify(market,code,day,masters),'market':market,'date':day,'close':close,'volume':volume,'change':change})
  return result
+def validate_output(output):
+ h=output['market_heat'];catalog=output['catalog']
+ current={r['market']+':'+r['symbol']:r for r in catalog}
+ if len(current)!=len(catalog):raise ValueError('Duplicate venue/symbol in snapshot')
+ for rows in output['rankings'].values():
+  for r in rows:
+   match=current.get(r['market']+':'+r['symbol'])
+   if not match or match['asset_type']!='STOCK' or r['asset_type']!='STOCK' or r['date']!=h['session']:
+    raise ValueError('Ineligible ordinary-stock ranking entry')
+ for stats,kind in ((h,'STOCK'),(h['etf'],'ETF')):
+  if stats['measured']!=stats['advancers']+stats['decliners']+stats['unchanged'] or stats['measured']>stats['universe_count']:
+   raise ValueError('Inconsistent market breadth')
+  if any(r['asset_type']!=kind for r in stats['top_volume']):raise ValueError('Mixed volume ranking')
+ if h['universe_count']+h['etf']['universe_count']+h['excluded_count']!=len(catalog):
+  raise ValueError('Inconsistent security universe')
 def scaled(v,lo,hi):return max(0,min(100,100*(v-lo)/(hi-lo)))
 def main():
+ masters,class_errors=load_master()
  fetched={};errors={}
  for market,url in SOURCES.items():
   try:
    raw=fetch(url)
    if not isinstance(raw,list):raise ValueError('Unexpected JSON structure')
-   rows=parse(market,raw)
+   rows=parse(market,raw,masters)
    if len(rows)<50:raise ValueError(f'Only {len(rows)} valid rows: schema may have changed')
    fetched[market]=rows
   except Exception as exc:errors[market]=str(exc)
@@ -57,7 +161,18 @@ def main():
    items.append(r);items.sort(key=lambda x:x['date'])
    history[key]=items[-270:]
  latest=max(r['date'] for rows in fetched.values() for r in rows)
+ # Correct historical labels without removing prices.
+ for key,items in history.items():
+  market,code=key.split(':',1)
+  if market not in masters:continue
+  for item in items:item['asset_type']=classify(market,code,item.get('date'),masters)
  catalog=[dict(r) for rows in fetched.values() for r in rows if r['date']==latest]
+ venue_status={k:{'ok':k in masters and any(r['date']==latest for r in fetched.get(k,[])),
+  'quote_session':max((r['date'] for r in fetched.get(k,[])),default=None),
+  'classification_ok':k in masters,'classification_error':class_errors.get(k),
+  'official_stock_count':sum(v[0]=='STOCK' for v in masters.get(k,{}).values())} for k in SOURCES}
+ current_stocks={r['market']+':'+r['symbol'] for r in catalog if r['asset_type']=='STOCK' and venue_status[r['market']]['ok']}
+ short_eligible=swing_eligible=0
  ranks={'short':[],'swing':[],'long':[]}
  valuation={};valuation_error=None
  try:
@@ -67,26 +182,28 @@ def main():
    if code and ((pe and pe>0) or (pb and pb>0) or (dy is not None and dy>=0)):
     valuation[code]={'pe':pe,'pb':pb,'dividend_yield':dy}
  except Exception as exc:valuation_error=str(exc)
- for all_items in history.values():
+ for key,all_items in history.items():
+  if key not in current_stocks:continue
   # Monthly history can be newer than the official daily snapshot; score as-of the snapshot date.
-  items=[x for x in all_items if x.get('date') and x['date']<=latest and x.get('close') and x['close']>0]
+  items=[x for x in all_items if x.get('date') and x['date']<=latest and x.get('close') and x['close']>0 and x.get('asset_type')=='STOCK']
   if not items:continue
   items.sort(key=lambda x:x['date'])
   r=items[-1]
-  if (datetime.fromisoformat(latest)-datetime.fromisoformat(r['date'])).days>7:continue
-  if r.get('asset_type')=='ETF' or str(r.get('symbol','')).startswith(('00','01')):continue
+  if r['date']!=latest:continue
   closes=[x['close'] for x in items];n=len(closes)
   if n>=21 and len(set(x['date'] for x in items))>=21:
+   short_eligible+=1
    mom5=closes[-1]/closes[-6]-1;mom20=closes[-1]/closes[-20]-1
    volumes=[x['volume'] for x in items[-20:] if x['volume'] is not None]
    ratio=r['volume']/(sum(volumes)/len(volumes)) if volumes and r['volume'] is not None and sum(volumes)>0 else 1
    s=round(.4*scaled(mom5,-.1,.1)+.25*scaled(mom20,-.2,.2)+.2*scaled(ratio,.5,3)+.15*(100-scaled(abs(mom5),0,.2)))
    ranks['short'].append(dict(r,score=s,observations=n,coverage='價格動能、成交量、波動；尚未納入法人及社群輿情'))
   if n>=60 and len(set(x['date'] for x in items))>=60:
+   swing_eligible+=1
    m20=sum(closes[-20:])/20;m60=sum(closes[-60:])/60
    s=round(.5*scaled(closes[-1]/closes[-60]-1,-.25,.35)+.3*scaled(m20/m60-1,-.1,.1)+.2*scaled(closes[-1]/m20-1,-.1,.1))
    ranks['swing'].append(dict(r,score=s,observations=n,coverage='價格趨勢代理指標；尚未納入基本面及法人'))
-  v=valuation.get(r['symbol'])
+  v=valuation.get(r['symbol']) if r['market']=='TWSE' else None
   if n>=60 and v and (v.get('pe') or v.get('pb')):
    trend=scaled(closes[-1]/closes[-60]-1,-.3,.45)
    parts=[]
@@ -96,20 +213,21 @@ def main():
    score=round(.45*trend+.55*sum(parts)/len(parts))
    ranks['long'].append(dict(r,score=score,observations=n,valuation=v,coverage='官方本益比、股價淨值比、殖利率與60日價格趨勢代理評分；尚未納入完整財報及產業差異'))
  for k in ranks:ranks[k]=sorted(ranks[k],key=lambda x:(-x['score'],x['symbol']))[:10]
- market_rows=[r for r in catalog if r.get('asset_type')=='STOCK' and r.get('change') is not None]
- adv=sum(1 for r in market_rows if r['change']>0)
- dec=sum(1 for r in market_rows if r['change']<0)
- flat=sum(1 for r in market_rows if r['change']==0)
- active=[r for r in catalog if r.get('volume') is not None and r['volume']>0]
- active.sort(key=lambda r:r['volume'],reverse=True)
- heat={'session':latest,'scope':'TWSE / TPEx official daily close; share-volume ranking, not turnover value or social sentiment','advancers':adv,'decliners':dec,'unchanged':flat,'measured':len(market_rows),'advance_ratio':round(100*adv/(adv+dec),1) if adv+dec else None,'top_volume':active[:15],'change_coverage':round(100*len(market_rows)/len(catalog),1) if catalog else 0}
- count=sum(1 for items in history.values() if items and items[-1]['date']==latest)
- output={'version':'0.3','generated_at':datetime.now(timezone.utc).isoformat(),'latest_session':latest,
- 'market_count':count,'catalog':catalog,'market_heat':heat,'coverage':{'history_symbols':len(history),'short_eligible':sum(len([r for r in x if r.get('date','')<=latest])>=21 for x in history.values()),'swing_eligible':sum(len([r for r in x if r.get('date','')<=latest])>=60 for x in history.values())},'source_status':dict({k:{'ok':k in fetched,'count':len(fetched.get(k,[])),'error':errors.get(k)} for k in SOURCES},VALUATION={'ok':bool(valuation),'count':len(valuation),'error':valuation_error}),
+ stock_rows=[r for r in catalog if r['asset_type']=='STOCK' and venue_status[r['market']]['ok']]
+ etf_rows=[r for r in catalog if r['asset_type']=='ETF' and venue_status[r['market']]['ok']]
+ heat=heat_for(stock_rows)
+ heat.update({'session':latest,'scope':'Official venue-classified ordinary shares only; ETFs separate; warrants and unclassified securities excluded',
+  'classification':'official-v1','partial':not all(v['ok'] for v in venue_status.values()),
+  'venues':venue_status,'etf':heat_for(etf_rows),
+  'excluded_count':len(catalog)-len(stock_rows)-len(etf_rows)})
+ count=len(catalog)
+ output={'version':'0.4','generated_at':datetime.now(timezone.utc).isoformat(),'latest_session':latest,
+ 'market_count':count,'catalog':catalog,'market_heat':heat,'coverage':{'history_symbols':len(history),'short_eligible':short_eligible,'swing_eligible':swing_eligible},'source_status':dict({k:{'ok':k in fetched,'count':len(fetched.get(k,[])),'error':errors.get(k)} for k in SOURCES},VALUATION={'ok':bool(valuation),'count':len(valuation),'error':valuation_error}),
  'rankings':ranks,'status':{'short':'價格技術面試行版' if ranks['short'] else '歷史資料不足，尚未評分',
  'swing':'價格技術面試行版' if ranks['swing'] else '歷史資料不足，尚未評分',
  'long':'官方估值與價格趨勢代理研究（非完整基本面）' if ranks['long'] else '估值或歷史資料不足，尚未評分'},
  'buzz_status':'社群資料尚未授權串接，不發布熱門討論排行榜'}
+ validate_output(output)
  path.write_text(json.dumps(history,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
  (DATA/'latest.json').write_text(json.dumps(output,ensure_ascii=False,indent=2),encoding='utf-8')
  print(json.dumps({'date':latest,'market_count':count,'rank_counts':{k:len(v) for k,v in ranks.items()},'errors':errors},ensure_ascii=False))
