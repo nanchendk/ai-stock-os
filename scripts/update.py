@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Daily official quotes and venue-specific security classification; never mix warrants with stock rankings."""
-import json, re, urllib.request
+import json, re, urllib.request, time
 from pathlib import Path
 from datetime import datetime, timezone
 ROOT=Path(__file__).resolve().parents[1]
@@ -144,13 +144,19 @@ def main():
  masters,class_errors=load_master()
  fetched={};errors={}
  for market,url in SOURCES.items():
-  try:
-   raw=fetch(url)
-   if not isinstance(raw,list):raise ValueError('Unexpected JSON structure')
-   rows=parse(market,raw,masters)
-   if len(rows)<50:raise ValueError(f'Only {len(rows)} valid rows: schema may have changed')
-   fetched[market]=rows
-  except Exception as exc:errors[market]=str(exc)
+  for attempt in range(2):
+   try:
+    raw=fetch(url)
+    if not isinstance(raw,list):raise ValueError('Unexpected JSON structure')
+    rows=parse(market,raw,masters)
+    if len(rows)<50:raise ValueError(f'Only {len(rows)} valid rows: schema may have changed')
+    fetched[market]=rows;break
+   except Exception as exc:
+    errors[market]=str(exc)
+    if attempt==0 and isinstance(exc,(OSError,TimeoutError)) and getattr(exc,'code',None) not in (401,403,429):
+     time.sleep(2);continue
+    break
+  if market in fetched:errors.pop(market,None)
  if not fetched:raise RuntimeError('Both official sources failed: '+str(errors))
  path=DATA/'history.json'
  history=json.loads(path.read_text('utf-8')) if path.exists() else {}
@@ -161,14 +167,29 @@ def main():
    items.append(r);items.sort(key=lambda x:x['date'])
    history[key]=items[-270:]
  latest=max(r['date'] for rows in fetched.values() for r in rows)
+ previous=DATA/'latest.json'
+ if previous.exists():
+  published=json.loads(previous.read_text('utf-8')).get('latest_session')
+  if published and published>latest:latest=published
+ # If one source is down or stale, reuse only previously collected same-session quotes.
+ # Never carry a previous trading day's quotes into a newer day's breadth.
+ cached={}
+ for market in SOURCES:
+  if any(r['date']==latest for r in fetched.get(market,[])):continue
+  rows=[dict(r) for key,items in history.items() if key.startswith(market+':') for r in items
+        if r.get('date')==latest and r.get('close') and r['close']>0]
+  if len(rows)>=50:
+   for r in rows:r['asset_type']=classify(market,r['symbol'],latest,masters)
+   cached[market]=rows
  # Correct historical labels without removing prices.
  for key,items in history.items():
   market,code=key.split(':',1)
   if market not in masters:continue
   for item in items:item['asset_type']=classify(market,code,item.get('date'),masters)
- catalog=[dict(r) for rows in fetched.values() for r in rows if r['date']==latest]
- venue_status={k:{'ok':k in masters and any(r['date']==latest for r in fetched.get(k,[])),
-  'quote_session':max((r['date'] for r in fetched.get(k,[])),default=None),
+ catalog=[dict(r) for rows in fetched.values() for r in rows if r['date']==latest]+[r for rows in cached.values() for r in rows]
+ venue_status={k:{'ok':k in masters and (k in cached or any(r['date']==latest for r in fetched.get(k,[]))),
+  'quote_session':latest if k in cached else max((r['date'] for r in fetched.get(k,[])),default=None),
+  'quote_origin':'same-session cache' if k in cached else 'official feed',
   'classification_ok':k in masters,'classification_error':class_errors.get(k),
   'official_stock_count':sum(v[0]=='STOCK' for v in masters.get(k,{}).values())} for k in SOURCES}
  current_stocks={r['market']+':'+r['symbol'] for r in catalog if r['asset_type']=='STOCK' and venue_status[r['market']]['ok']}
@@ -218,11 +239,11 @@ def main():
  heat=heat_for(stock_rows)
  heat.update({'session':latest,'scope':'Official venue-classified ordinary shares only; ETFs separate; warrants and unclassified securities excluded',
   'classification':'official-v1','partial':not all(v['ok'] for v in venue_status.values()),
-  'venues':venue_status,'etf':heat_for(etf_rows),
+  'venues':venue_status,'cached_venues':sorted(cached),'etf':heat_for(etf_rows),
   'excluded_count':len(catalog)-len(stock_rows)-len(etf_rows)})
  count=len(catalog)
  output={'version':'0.4','generated_at':datetime.now(timezone.utc).isoformat(),'latest_session':latest,
- 'market_count':count,'catalog':catalog,'market_heat':heat,'coverage':{'history_symbols':len(history),'short_eligible':short_eligible,'swing_eligible':swing_eligible},'source_status':dict({k:{'ok':k in fetched,'count':len(fetched.get(k,[])),'error':errors.get(k)} for k in SOURCES},VALUATION={'ok':bool(valuation),'count':len(valuation),'error':valuation_error}),
+ 'market_count':count,'catalog':catalog,'market_heat':heat,'coverage':{'history_symbols':len(history),'short_eligible':short_eligible,'swing_eligible':swing_eligible},'source_status':dict({k:{'ok':k in fetched,'count':len(fetched.get(k,[])),'cached_count':len(cached.get(k,[])),'error':errors.get(k)} for k in SOURCES},VALUATION={'ok':bool(valuation),'count':len(valuation),'error':valuation_error}),
  'rankings':ranks,'status':{'short':'價格技術面試行版' if ranks['short'] else '歷史資料不足，尚未評分',
  'swing':'價格技術面試行版' if ranks['swing'] else '歷史資料不足，尚未評分',
  'long':'官方估值與價格趨勢代理研究（非完整基本面）' if ranks['long'] else '估值或歷史資料不足，尚未評分'},
