@@ -2,7 +2,8 @@
 """Daily official quotes and venue-specific security classification; never mix warrants with stock rankings."""
 import json, re, urllib.request, time
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
 ROOT=Path(__file__).resolve().parents[1]
 DATA=ROOT/'data'
 DATA.mkdir(exist_ok=True)
@@ -124,10 +125,78 @@ def parse(market,raw,masters):
   if re.fullmatch(r'[0-9]{4,6}[A-Za-z]?',code,re.I) and day and close and close>0:
    result.append({'symbol':code,'name':name or code,'asset_type':classify(market,code,day,masters),'market':market,'date':day,'close':close,'volume':volume,'change':change})
  return result
+DATED_TWSE='https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX?date={date}&type=ALLBUT0999&response=json'
+
+def parse_twse_dated(raw,requested,masters):
+ """MI_INDEX has multiple tables; only the per-security quote table is accepted."""
+ if not isinstance(raw,dict) or raw.get('stat')!='OK' or date(raw.get('date'))!=requested:
+  raise ValueError('No confirmed TWSE closing quotes for '+requested)
+ required={'證券代號','證券名稱','成交股數','收盤價','漲跌(+/-)','漲跌價差'}
+ tables=[t for t in raw.get('tables',[]) if required.issubset(t.get('fields') or [])]
+ if len(tables)!=1:raise ValueError('Unexpected TWSE dated quote table')
+ table=tables[0];records=[]
+ for row in table.get('data',[]):
+  r=dict(zip(table['fields'],row))
+  sign=re.sub(r'<[^>]*>','',str(r.get('漲跌(+/-)',''))).strip()
+  magnitude=num(r.get('漲跌價差'))
+  # A non-numeric or X sign (ex-rights/dividend) is not a measured change.
+  change=(abs(magnitude) if sign=='+' else -abs(magnitude) if sign=='-' else
+          0 if sign in ('','0') and magnitude==0 else None) if magnitude is not None else None
+  records.append({'Date':raw['date'],'Code':r.get('證券代號'),'Name':r.get('證券名稱'),
+                  'ClosingPrice':r.get('收盤價'),'TradeVolume':r.get('成交股數'),'Change':change})
+ return checked_quotes(parse('TWSE',records,masters))
+
+def checked_quotes(rows):
+ if len(rows)<50:raise ValueError(f'Only {len(rows)} valid rows: schema may have changed')
+ if len({r['date'] for r in rows})!=1:raise ValueError('Mixed quote sessions')
+ if len({r['symbol'] for r in rows})!=len(rows):raise ValueError('Duplicate quote symbols')
+ return rows
+
+def probe_days(now,known):
+ """Latest possible Taiwan trading weekdays, then most recent observed/published session.
+ A holiday may return no data; never infer a trading day merely from the weekday."""
+ day=now.date() if now.hour>=15 else now.date()-timedelta(days=1)
+ days=[]
+ for _ in range(10):
+  ds=day.isoformat()
+  if known and ds<known:break
+  if day.weekday()<5:days.append(ds)
+  day-=timedelta(days=1)
+ if known and known not in days:days.append(known)
+ return days
+
+def load_quotes(masters,published,now=None):
+ fetched={};errors={};origins={};fallback_errors={}
+ for market,url in SOURCES.items():
+  for attempt in range(2):
+   try:
+    raw=fetch(url)
+    if not isinstance(raw,list):raise ValueError('Unexpected JSON structure')
+    fetched[market]=checked_quotes(parse(market,raw,masters))
+    origins[market]='official feed';break
+   except Exception as exc:
+    errors[market]=str(exc)
+    if attempt==0 and isinstance(exc,(OSError,TimeoutError)) and getattr(exc,'code',None) not in (401,403,429):
+     time.sleep(2);continue
+    break
+  if market in fetched:errors.pop(market,None)
+ known=max([r[0]['date'] for r in fetched.values()]+([published] if published else []),default=None)
+ primary_day=fetched['TWSE'][0]['date'] if 'TWSE' in fetched else None
+ for target in probe_days(now or datetime.now(ZoneInfo('Asia/Taipei')),known):
+  if primary_day and target<=primary_day:break
+  try:
+   rows=parse_twse_dated(fetch(DATED_TWSE.format(date=target.replace('-',''))),target,masters)
+   fetched['TWSE']=rows;origins['TWSE']='official dated backup';errors.pop('TWSE',None);break
+  except Exception as exc:
+   fallback_errors[target]=str(exc)
+   if getattr(exc,'code',None) in (401,403,429):break
+ return fetched,errors,origins,fallback_errors
+
 def validate_output(output):
  h=output['market_heat'];catalog=output['catalog']
  current={r['market']+':'+r['symbol']:r for r in catalog}
  if len(current)!=len(catalog):raise ValueError('Duplicate venue/symbol in snapshot')
+ if any(r['date']!=h['session'] for r in catalog):raise ValueError('Mixed snapshot dates')
  for rows in output['rankings'].values():
   for r in rows:
    match=current.get(r['market']+':'+r['symbol'])
@@ -142,35 +211,19 @@ def validate_output(output):
 def scaled(v,lo,hi):return max(0,min(100,100*(v-lo)/(hi-lo)))
 def main():
  masters,class_errors=load_master()
- fetched={};errors={}
- for market,url in SOURCES.items():
-  for attempt in range(2):
-   try:
-    raw=fetch(url)
-    if not isinstance(raw,list):raise ValueError('Unexpected JSON structure')
-    rows=parse(market,raw,masters)
-    if len(rows)<50:raise ValueError(f'Only {len(rows)} valid rows: schema may have changed')
-    fetched[market]=rows;break
-   except Exception as exc:
-    errors[market]=str(exc)
-    if attempt==0 and isinstance(exc,(OSError,TimeoutError)) and getattr(exc,'code',None) not in (401,403,429):
-     time.sleep(2);continue
-    break
-  if market in fetched:errors.pop(market,None)
- if not fetched:raise RuntimeError('Both official sources failed: '+str(errors))
  path=DATA/'history.json'
  history=json.loads(path.read_text('utf-8')) if path.exists() else {}
+ previous=DATA/'latest.json'
+ published=json.loads(previous.read_text('utf-8')).get('latest_session') if previous.exists() else None
+ fetched,errors,origins,fallback_errors=load_quotes(masters,published)
+ if not fetched:raise RuntimeError('Both official sources failed: '+str(errors))
  for market,rows in fetched.items():
   for r in rows:
    key=market+':'+r['symbol']
    items=[x for x in history.get(key,[]) if x['date']!=r['date']]
    items.append(r);items.sort(key=lambda x:x['date'])
    history[key]=items[-270:]
- latest=max(r['date'] for rows in fetched.values() for r in rows)
- previous=DATA/'latest.json'
- if previous.exists():
-  published=json.loads(previous.read_text('utf-8')).get('latest_session')
-  if published and published>latest:latest=published
+ latest=max([r['date'] for rows in fetched.values() for r in rows]+([published] if published else []))
  # If one source is down or stale, reuse only previously collected same-session quotes.
  # Never carry a previous trading day's quotes into a newer day's breadth.
  cached={}
@@ -189,7 +242,7 @@ def main():
  catalog=[dict(r) for rows in fetched.values() for r in rows if r['date']==latest]+[r for rows in cached.values() for r in rows]
  venue_status={k:{'ok':k in masters and (k in cached or any(r['date']==latest for r in fetched.get(k,[]))),
   'quote_session':latest if k in cached else max((r['date'] for r in fetched.get(k,[])),default=None),
-  'quote_origin':'same-session cache' if k in cached else 'official feed',
+  'quote_origin':'same-session cache' if k in cached else origins.get(k),
   'classification_ok':k in masters,'classification_error':class_errors.get(k),
   'official_stock_count':sum(v[0]=='STOCK' for v in masters.get(k,{}).values())} for k in SOURCES}
  current_stocks={r['market']+':'+r['symbol'] for r in catalog if r['asset_type']=='STOCK' and venue_status[r['market']]['ok']}
@@ -239,11 +292,11 @@ def main():
  heat=heat_for(stock_rows)
  heat.update({'session':latest,'scope':'Official venue-classified ordinary shares only; ETFs separate; warrants and unclassified securities excluded',
   'classification':'official-v1','partial':not all(v['ok'] for v in venue_status.values()),
-  'venues':venue_status,'cached_venues':sorted(cached),'etf':heat_for(etf_rows),
+  'venues':venue_status,'included_venues':[k for k,v in venue_status.items() if v['ok']],'cached_venues':sorted(cached),'etf':heat_for(etf_rows),
   'excluded_count':len(catalog)-len(stock_rows)-len(etf_rows)})
  count=len(catalog)
- output={'version':'0.4','generated_at':datetime.now(timezone.utc).isoformat(),'latest_session':latest,
- 'market_count':count,'catalog':catalog,'market_heat':heat,'coverage':{'history_symbols':len(history),'short_eligible':short_eligible,'swing_eligible':swing_eligible},'source_status':dict({k:{'ok':k in fetched,'count':len(fetched.get(k,[])),'cached_count':len(cached.get(k,[])),'error':errors.get(k)} for k in SOURCES},VALUATION={'ok':bool(valuation),'count':len(valuation),'error':valuation_error}),
+ output={'version':'0.5','generated_at':datetime.now(timezone.utc).isoformat(),'latest_session':latest,
+ 'market_count':count,'catalog':catalog,'market_heat':heat,'coverage':{'history_symbols':len(history),'short_eligible':short_eligible,'swing_eligible':swing_eligible},'source_status':dict({k:{'ok':k in fetched and fetched[k][0]['date']==latest,'count':len(fetched.get(k,[])),'quote_session':fetched[k][0]['date'] if k in fetched else None,'quote_origin':origins.get(k),'cached_count':len(cached.get(k,[])),'error':errors.get(k),'dated_backup_errors':fallback_errors if k=='TWSE' else {}} for k in SOURCES},VALUATION={'ok':bool(valuation),'count':len(valuation),'error':valuation_error}),
  'rankings':ranks,'status':{'short':'價格技術面試行版' if ranks['short'] else '歷史資料不足，尚未評分',
  'swing':'價格技術面試行版' if ranks['swing'] else '歷史資料不足，尚未評分',
  'long':'官方估值與價格趨勢代理研究（非完整基本面）' if ranks['long'] else '估值或歷史資料不足，尚未評分'},
