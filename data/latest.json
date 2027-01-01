@@ -1,6 +1,6 @@
 {
   "version": "0.5",
-  "generated_at": "2026-12-31T18:00:53.293187+00:00",
+  "generated_at": "2027-01-01T18:25:57.069992+00:00",
   "latest_session": "2026-12-31",
   "market_count": 6440,
   "catalog": [
@@ -402,7 +402,7 @@
       "date": "2026-12-31",
       "close": 3.41,
       "volume": 39000.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "00635U",
@@ -702,7 +702,7 @@
       "date": "2026-12-31",
       "close": 9.8,
       "volume": 2000.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "00668",
@@ -2622,7 +2622,7 @@
       "date": "2026-12-31",
       "close": 15.84,
       "volume": 2000.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "020029",
@@ -2652,7 +2652,7 @@
       "date": "2026-12-31",
       "close": 8.0,
       "volume": 3000.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "020034",
@@ -2752,7 +2752,7 @@
       "date": "2026-12-31",
       "close": 40.2,
       "volume": 5122.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "1210",
@@ -2832,7 +2832,7 @@
       "date": "2026-12-31",
       "close": 23.15,
       "volume": 35582.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "1227",
@@ -3022,7 +3022,7 @@
       "date": "2026-12-31",
       "close": 19.85,
       "volume": 1000.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "1313",
@@ -3312,7 +3312,7 @@
       "date": "2026-12-31",
       "close": 20.1,
       "volume": 5155.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "1439",
@@ -3342,7 +3342,7 @@
       "date": "2026-12-31",
       "close": 7.22,
       "volume": 4429.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "1442",
@@ -4312,7 +4312,7 @@
       "date": "2026-12-31",
       "close": 73.5,
       "volume": 3001.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "1727",
@@ -5502,7 +5502,7 @@
       "date": "2026-12-31",
       "close": 36.6,
       "volume": 3000.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "2349",
@@ -7632,7 +7632,7 @@
       "date": "2026-12-31",
       "close": 61.2,
       "volume": 40602.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "2891C",
@@ -7642,7 +7642,7 @@
       "date": "2026-12-31",
       "close": 60.2,
       "volume": 1066.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "2892",
@@ -7672,7 +7672,7 @@
       "date": "2026-12-31",
       "close": 11.6,
       "volume": 7142.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "2901",
@@ -9612,7 +9612,7 @@
       "date": "2026-12-31",
       "close": 48.0,
       "volume": 2019.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "4582",
@@ -10882,7 +10882,7 @@
       "date": "2026-12-31",
       "close": 75.6,
       "volume": 4510.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "6235",
@@ -11542,7 +11542,7 @@
       "date": "2026-12-31",
       "close": 39.8,
       "volume": 20114.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "6668",
@@ -11992,7 +11992,7 @@
       "date": "2026-12-31",
       "close": 22.9,
       "volume": 669409.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "6887",
@@ -12162,7 +12162,7 @@
       "date": "2026-12-31",
       "close": 77.0,
       "volume": 1017.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "6936",
@@ -12292,7 +12292,7 @@
       "date": "2026-12-31",
       "close": 59.9,
       "volume": 1004.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "6969",
@@ -13252,7 +13252,7 @@
       "date": "2026-12-31",
       "close": 38.55,
       "volume": 9342.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "8926",
@@ -13552,7 +13552,7 @@
       "date": "2026-12-31",
       "close": 49.35,
       "volume": 14110.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "9927",
@@ -13582,7 +13582,7 @@
       "date": "2026-12-31",
       "close": 10.55,
       "volume": 2100.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "9930",
@@ -13692,7 +13692,7 @@
       "date": "2026-12-31",
       "close": 47.8,
       "volume": 1050.0,
-      "change": null
+      "change": 0.0
     },
     {
       "symbol": "9942",
@@ -64408,8 +64408,8 @@
   "market_heat": {
     "advancers": 1053,
     "decliners": 696,
-    "unchanged": 183,
-    "measured": 1932,
+    "unchanged": 197,
+    "measured": 1946,
     "universe_count": 1947,
     "advance_ratio": 60.2,
     "top_volume": [
@@ -64564,7 +64564,7 @@
         "change": -1.2
       }
     ],
-    "change_coverage": 99.2,
+    "change_coverage": 99.9,
     "session": "2026-12-31",
     "scope": "Official venue-classified ordinary shares only; ETFs separate; warrants and unclassified securities excluded",
     "classification": "official-v1",
@@ -64573,10 +64573,10 @@
       "TWSE": {
         "ok": true,
         "quote_session": "2026-12-31",
-        "quote_origin": "official dated backup",
+        "quote_origin": "official feed",
         "classification_ok": true,
         "classification_error": null,
-        "official_stock_count": 1092
+        "official_stock_count": 1091
       },
       "TPEx": {
         "ok": true,
@@ -64595,8 +64595,8 @@
     "etf": {
       "advancers": 95,
       "decliners": 255,
-      "unchanged": 12,
-      "measured": 362,
+      "unchanged": 14,
+      "measured": 364,
       "universe_count": 364,
       "advance_ratio": 27.1,
       "top_volume": [
@@ -64751,7 +64751,7 @@
           "change": 0.03
         }
       ],
-      "change_coverage": 99.5
+      "change_coverage": 100.0
     },
     "excluded_count": 4129
   },
@@ -64765,10 +64765,12 @@
       "ok": true,
       "count": 1376,
       "quote_session": "2026-12-31",
-      "quote_origin": "official dated backup",
+      "quote_origin": "official feed",
       "cached_count": 0,
       "error": null,
-      "dated_backup_errors": {}
+      "dated_backup_errors": {
+        "2027-01-01": "No confirmed TWSE closing quotes for 2027-01-01"
+      }
     },
     "TPEx": {
       "ok": true,
@@ -65063,9 +65065,9 @@
         "score": 75,
         "observations": 99,
         "valuation": {
-          "pe": 7.34,
+          "pe": 7.38,
           "pb": 0.96,
-          "dividend_yield": 5.94
+          "dividend_yield": 5.9
         },
         "coverage": "官方本益比、股價淨值比、殖利率與60日價格趨勢代理評分；尚未納入完整財報及產業差異"
       },
@@ -65081,9 +65083,9 @@
         "score": 65,
         "observations": 99,
         "valuation": {
-          "pe": 7.79,
+          "pe": 7.82,
           "pb": 0.63,
-          "dividend_yield": 3.2
+          "dividend_yield": 3.19
         },
         "coverage": "官方本益比、股價淨值比、殖利率與60日價格趨勢代理評分；尚未納入完整財報及產業差異"
       },
@@ -65099,9 +65101,9 @@
         "score": 60,
         "observations": 99,
         "valuation": {
-          "pe": 8.75,
+          "pe": 8.71,
           "pb": 0.94,
-          "dividend_yield": 6.3
+          "dividend_yield": 6.32
         },
         "coverage": "官方本益比、股價淨值比、殖利率與60日價格趨勢代理評分；尚未納入完整財報及產業差異"
       },
@@ -65117,9 +65119,9 @@
         "score": 58,
         "observations": 99,
         "valuation": {
-          "pe": 5.97,
-          "pb": 0.98,
-          "dividend_yield": 2.76
+          "pe": 5.91,
+          "pb": 0.97,
+          "dividend_yield": 2.79
         },
         "coverage": "官方本益比、股價淨值比、殖利率與60日價格趨勢代理評分；尚未納入完整財報及產業差異"
       },
@@ -65135,9 +65137,9 @@
         "score": 57,
         "observations": 99,
         "valuation": {
-          "pe": 32.11,
-          "pb": 3.59,
-          "dividend_yield": 2.97
+          "pe": 32.02,
+          "pb": 3.58,
+          "dividend_yield": 2.98
         },
         "coverage": "官方本益比、股價淨值比、殖利率與60日價格趨勢代理評分；尚未納入完整財報及產業差異"
       },
@@ -65153,9 +65155,9 @@
         "score": 54,
         "observations": 99,
         "valuation": {
-          "pe": 15.88,
-          "pb": 1.34,
-          "dividend_yield": 4.29
+          "pe": 15.68,
+          "pb": 1.32,
+          "dividend_yield": 4.35
         },
         "coverage": "官方本益比、股價淨值比、殖利率與60日價格趨勢代理評分；尚未納入完整財報及產業差異"
       },
@@ -65171,9 +65173,9 @@
         "score": 52,
         "observations": 99,
         "valuation": {
-          "pe": 9.6,
+          "pe": 9.61,
           "pb": 1.69,
-          "dividend_yield": 5.25
+          "dividend_yield": 5.24
         },
         "coverage": "官方本益比、股價淨值比、殖利率與60日價格趨勢代理評分；尚未納入完整財報及產業差異"
       },
@@ -65189,9 +65191,9 @@
         "score": 50,
         "observations": 99,
         "valuation": {
-          "pe": 13.64,
+          "pe": 13.58,
           "pb": 1.6,
-          "dividend_yield": 3.18
+          "dividend_yield": 3.19
         },
         "coverage": "官方本益比、股價淨值比、殖利率與60日價格趨勢代理評分；尚未納入完整財報及產業差異"
       },
@@ -65207,9 +65209,9 @@
         "score": 50,
         "observations": 99,
         "valuation": {
-          "pe": 11.12,
-          "pb": 1.35,
-          "dividend_yield": 3.7
+          "pe": 11.08,
+          "pb": 1.34,
+          "dividend_yield": 3.71
         },
         "coverage": "官方本益比、股價淨值比、殖利率與60日價格趨勢代理評分；尚未納入完整財報及產業差異"
       },
